@@ -1,0 +1,6 @@
+seed: 2026
+model_type: logistic
+logistic_c: 1.0
+warning_threshold: 0.5
+runs_dir: runs
+registry_dir: registry

@@ -1,0 +1,7 @@
+seed: 2026
+model_type: forest
+forest_n_estimators: 100
+forest_max_depth: 10
+warning_threshold: 0.5
+runs_dir: runs
+registry_dir: registry
