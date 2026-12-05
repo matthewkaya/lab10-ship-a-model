@@ -15,6 +15,7 @@ from sys import version_info
 from time import perf_counter
 from typing import Any
 
+from stationwatch.card import generate_model_cards
 from stationwatch.config import Config, load_config
 from stationwatch.data import FEATURES, create_data_split
 from stationwatch.registry import save_model
@@ -49,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     finalize.add_argument(
         "--final-report", type=Path, default=Path("reports/final.json")
     )
+    cards = commands.add_parser(
+        "cards", help="regenerate model cards from saved registry metadata"
+    )
+    cards.add_argument("--registry-dir", type=Path, default=Path("registry"))
     return parser
 
 
@@ -501,6 +506,7 @@ def finalize_selection(
         raise ValueError(
             f"Expected the shipped logistic model as v0002, got {logistic_version}"
         )
+    generate_model_cards(registry_root)
 
     commit, _ = _git_metadata(root)
     report = {
@@ -568,6 +574,12 @@ def main(argv: list[str] | None = None) -> int:
             f"shipped model={report['shipped_registry_version']}"
         )
         print(f"Report: {args.final_report}")
+        return 0
+    if args.command == "cards":
+        paths = generate_model_cards(args.registry_dir)
+        print("Generated model cards:")
+        for path in paths:
+            print(path)
         return 0
     parser.error(f"Unknown command: {args.command}")
     return 2
