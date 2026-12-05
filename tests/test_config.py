@@ -102,6 +102,18 @@ def test_unknown_environment_variable() -> None:
         load_config(environ={"STATIONWATCH_SEEDZ": "1"})
 
 
+def test_serving_environment_variables_are_separate_from_model_config() -> None:
+    config = load_config(
+        environ={"STATIONWATCH_HOST": "0.0.0.0", "STATIONWATCH_PORT": "7860"}
+    )
+    assert config == Config()
+
+
+def test_misspelled_serving_environment_variable_is_rejected() -> None:
+    with pytest.raises(ValueError, match="STATIONWATCH_HOTS"):
+        load_config(environ={"STATIONWATCH_HOTS": "0.0.0.0"})
+
+
 def test_nullable_depth_from_environment() -> None:
     config = load_config(environ={"STATIONWATCH_FOREST_MAX_DEPTH": "null"})
     assert config.forest_max_depth is None

@@ -1,4 +1,4 @@
-StationWatch independent fresh-clone verification
+Fresh-Clone Reproducibility Verification Report — StationWatch
 Verification date: 2026-12-05
 
 Repository identity and provenance
@@ -159,3 +159,12 @@ reports/final.json 2b2e07fc7fd22b3392dbdb2bf2aaabb67d318d715af479a0228681d003d4c
 
 Temporary clone and output directories were removed; the temporary Conda
 environment was removed successfully after verification.
+
+Phase 13 audit addendum — cross-platform reproducibility
+-------------------------------------------------------
+The committed same-environment reproduction above matched candidate metrics,
+training fingerprints, selection, and seed summaries. An external audit
+reported minor Random Forest metric differences on macOS ARM64. This report's
+Linux x86_64 execution did not independently reproduce that observation. The
+official committed results remain unchanged; same-environment determinism is
+not a claim of bit-for-bit equivalence across operating systems and hardware.

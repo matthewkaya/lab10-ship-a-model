@@ -1,7 +1,7 @@
 # stationwatch: will this station run out of bikes?
 
 Model card: [registry/v0002/MODEL_CARD.md](registry/v0002/MODEL_CARD.md)<br>
-Run: `conda run --no-capture-output -n lab10-ship-a-model python -u -m stationwatch.serve`
+Run: `MODEL_ROOT=registry MODEL_VERSION=v0002 python -m stationwatch.serve`
 
 ## What it does
 
@@ -16,6 +16,9 @@ git clone https://github.com/matthewkaya/lab10-ship-a-model.git
 cd lab10-ship-a-model
 conda env create -f environment.yml
 conda activate lab10-ship-a-model
+python -m stationwatch.cli sweep --config configs/base.yaml
+MODEL_ROOT=registry MODEL_VERSION=v0002 python -m stationwatch.serve
+python -m pytest
 ```
 
 The environment definition installs `requirements-dev.txt`, which includes the pinned runtime and development dependencies and installs the `src` package in editable mode. To refresh an existing environment after cloning, run `python -m pip install -r requirements-dev.txt` after activation.
@@ -34,6 +37,8 @@ Configuration precedence is **defaults < YAML file < environment variables < exp
 | `warning_threshold` | `0.5` | `STATIONWATCH_WARNING_THRESHOLD` | `--warning-threshold` |
 | `runs_dir` | `runs` | `STATIONWATCH_RUNS_DIR` | `--runs-dir` |
 | `registry_dir` | `registry` | `STATIONWATCH_REGISTRY_DIR` | `--registry-dir` |
+
+`.env.example` documents the serving variables and every supported `STATIONWATCH_*` model setting. It is a template only; the application and configuration loader do not load `.env` files automatically. Export values in the shell or pass supported sweep settings as CLI flags. `MODEL_ROOT`, `MODEL_VERSION`, `STATIONWATCH_HOST`, and `STATIONWATCH_PORT` configure serving; host and port are not training settings.
 
 Use `python -m stationwatch.cli sweep --config configs/base.yaml` to run the seven-candidate comparison and three model-seed sensitivity runs. Optional sweep flags include `--reports-dir`; the configuration flags in the table; and `--forest-max-depth none` for unlimited depth. `python -m stationwatch.cli finalize` verifies the selected experiment, evaluates the held-out test partition once, and registers the models. It refuses to overwrite an existing final report or existing registry versions. `python -m stationwatch.cli cards --registry-dir registry` regenerates cards from saved metadata without fitting or evaluating models.
 
@@ -73,6 +78,8 @@ Logistic Regression C=1.0 was selected: its F1 exactly matched C=10.0 for the be
 
 The selected Logistic Regression was repeated with model seeds 2026, 2027, and 2028 on the same split. Validation metric means and ranges were: accuracy 0.8392 (range 0.0000), precision 0.7206 (0.0000), recall 0.5894 (0.0000), and F1 0.6485 (0.0000). The default deterministic `lbfgs` solver is unaffected by `random_state`, so equal scores here do not show robustness to new data partitions or operating conditions.
 
+The committed results reproduce deterministically in the same pinned environment. Small cross-platform numerical differences, including Random Forest differences on macOS ARM64, have been externally reported but were not independently reproduced for this audit; they do not replace or alter the official results below.
+
 On the one-time held-out evaluation, v0002 scored accuracy 0.8392, precision 0.7072, recall 0.6159, F1 0.6584, average precision 0.7497, and ROC-AUC 0.9035. Its confusion matrix was TN=821, FP=77, FN=116, TP=186. See [`reports/final.json`](reports/final.json) for full results; no other registry model was evaluated on test rows.
 
 ## Versions
@@ -82,7 +89,7 @@ On the one-time held-out evaluation, v0002 scored accuracy 0.8392, precision 0.7
 | [`v0001` model card](registry/v0001/MODEL_CARD.md) | Random Forest, 100 trees, depth 10 | Validation only; not evaluated on test rows |
 | [`v0002` model card](registry/v0002/MODEL_CARD.md) | Logistic Regression, C=1.0; shipped demonstration model | Validation and one held-out test evaluation |
 
-The registry checks each `model.joblib` SHA-256 against its `metadata.json` before loading. A checksum detects accidental or unauthorized file changes relative to that metadata, but it does not prove who created the file or make an untrusted file safe. Joblib artifacts can execute code when deserialized: only load artifacts from trusted sources.
+The registry checks each `model.joblib` SHA-256 against its `metadata.json` before loading. A matching checksum establishes byte integrity against the recorded digest, not artifact authenticity. Joblib uses pickle-based serialization; loading an untrusted file may execute arbitrary code, so load artifacts only from trusted sources.
 
 ## Running the app
 

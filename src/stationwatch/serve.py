@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pandas as pd
 
 from stationwatch.data import FEATURES
 from stationwatch.registry import (
+    RegistryIntegrityError,
     list_versions,
     load_latest_model,
     load_model,
@@ -176,7 +178,7 @@ def build_app(
             "Inputs must be within the ranges represented by the generated dataset."
         )
         inputs = [
-            gr.Number(label=name, precision=1 if name in INTEGER_FEATURES else 2)
+            gr.Number(label=name, precision=None if name in INTEGER_FEATURES else 2)
             for name in FEATURES
         ]
         with gr.Row():
@@ -217,13 +219,17 @@ def main(argv: list[str] | None = None) -> int:
         "--host", default=os.environ.get("STATIONWATCH_HOST", "0.0.0.0")
     )
     parser.add_argument(
-        "--port", type=int, default=int(os.environ.get("STATIONWATCH_PORT", "7860"))
+        "--port", type=int, default=os.environ.get("STATIONWATCH_PORT", "7860")
     )
     parser.add_argument("--model-root", default=None)
     parser.add_argument("--model-version", default=None)
     args = parser.parse_args(argv)
-    app = build_app(args.model_root, args.model_version)
-    app.launch(server_name=args.host, server_port=args.port, show_error=True)
+    try:
+        app = build_app(args.model_root, args.model_version)
+        app.launch(server_name=args.host, server_port=args.port, show_error=True)
+    except (OSError, ValueError, RegistryIntegrityError) as exc:
+        print(f"StationWatch startup error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

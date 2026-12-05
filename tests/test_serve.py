@@ -11,9 +11,11 @@ from sklearn.preprocessing import StandardScaler
 from stationwatch.data import FEATURES
 from stationwatch.registry import save_model
 from stationwatch.serve import (
+    INTEGER_FEATURES,
     PredictionService,
     build_app,
     load_prediction_service,
+    main,
 )
 
 
@@ -87,6 +89,34 @@ def test_human_readable_display_shows_input_error(service) -> None:
     assert (probability, threshold, version) == ("—", "—", "v0001")
 
 
+def test_integer_features_reject_fractional_values_without_gradio_rounding(
+    saved_registry,
+) -> None:
+    root, _ = saved_registry
+    app = build_app(root, "v0001")
+    number_components = [
+        component
+        for component in app.get_config_file()["components"]
+        if component["type"] == "number"
+    ]
+    precision_by_name = {
+        component["props"]["label"]: component["props"].get("precision")
+        for component in number_components
+    }
+    assert len(precision_by_name) == len(FEATURES)
+    assert all(precision_by_name[name] is None for name in INTEGER_FEATURES)
+    assert precision_by_name["temp_c"] == 2
+    assert precision_by_name["rain_mm"] == 2
+
+    service = load_prediction_service(root, "v0001")
+    values = list(valid_values())
+    values[0] = 8.5
+    assert service.predict_values(*values) == {
+        "status": "error",
+        "error": "hour must be a whole number",
+    }
+
+
 def test_missing_inputs_are_reported(service) -> None:
     values = list(valid_values())
     values[2] = None
@@ -134,6 +164,60 @@ def test_model_version_environment_is_used(saved_registry, monkeypatch) -> None:
     monkeypatch.setenv("MODEL_VERSION", "v9999")
     with pytest.raises(FileNotFoundError, match="v9999"):
         build_app()
+
+
+def test_serve_startup_uses_serving_environment_and_propagates_port(
+    saved_registry, monkeypatch
+) -> None:
+    root, _ = saved_registry
+    monkeypatch.setenv("MODEL_ROOT", str(root))
+    monkeypatch.setenv("MODEL_VERSION", "v0001")
+    monkeypatch.setenv("STATIONWATCH_HOST", "127.0.0.1")
+    monkeypatch.setenv("STATIONWATCH_PORT", "8123")
+    captured = {}
+
+    class FakeApp:
+        def launch(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr("stationwatch.serve.build_app", lambda *args: FakeApp())
+    assert main([]) == 0
+    assert captured["server_name"] == "127.0.0.1"
+    assert captured["server_port"] == 8123
+
+
+def test_serve_missing_version_has_concise_error_and_nonzero_exit(
+    saved_registry, monkeypatch, capsys
+) -> None:
+    root, _ = saved_registry
+    monkeypatch.setenv("MODEL_ROOT", str(root))
+    monkeypatch.setenv("MODEL_VERSION", "v9999")
+    assert main([]) == 1
+    captured = capsys.readouterr()
+    assert "StationWatch startup error:" in captured.err
+    assert "v9999" in captured.err
+    assert "v0001" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_serve_catches_integrity_errors_without_hiding_unexpected_errors(
+    saved_registry, monkeypatch, capsys
+) -> None:
+    from stationwatch.registry import RegistryIntegrityError
+
+    monkeypatch.setattr(
+        "stationwatch.serve.build_app",
+        lambda *args: (_ for _ in ()).throw(RegistryIntegrityError("bad digest")),
+    )
+    assert main([]) == 1
+    assert "bad digest" in capsys.readouterr().err
+
+    monkeypatch.setattr(
+        "stationwatch.serve.build_app",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("programming bug")),
+    )
+    with pytest.raises(RuntimeError, match="programming bug"):
+        main([])
 
 
 def test_gradio_application_is_created_from_loaded_model(saved_registry) -> None:

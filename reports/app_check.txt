@@ -1,5 +1,8 @@
-StationWatch Phase 9 runtime verification
+StationWatch Application Runtime Verification Report
 Timestamp: 2026-12-05 UTC
+
+Historical Phase 9 execution record
+===================================
 
 Launch and startup
 -----------------
@@ -66,3 +69,41 @@ registry/v0002/model.joblib  c8a479b331c52da50bbd61894ca8370cfb778676a365ed16e7f
 registry/v0002/metadata.json bc15f5159064121d2991b1e514718d4d0e587908c885ef5e0e880f4361b7fbac
 reports/final.json          2b2e07fc7fd22b3392dbdb2bf2aaabb67d318d715af479a0228681d003d4c8f9
 bike_data.py                be606870574f0f0856f4c6424ea9363b31a30c9455621bb9100572a2e29659a1
+
+Phase 13 corrected startup and runtime verification
+===================================================
+Successful application launch command:
+MODEL_ROOT=registry MODEL_VERSION=v0002 conda run --no-capture-output -n lab10-ship-a-model python -u -m stationwatch.serve
+
+Actual startup output:
+* Running on local URL:  http://0.0.0.0:7860
+* To create a public link, set `share=True` in `launch()`.
+
+The app loaded the explicitly requested v0002 model and bound to port 7860.
+The live Gradio client connected to http://127.0.0.1:7860/.
+
+Actual API responses from /predict, with inputs ordered as hour, weekday,
+temp_c, rain_mm, capacity, bikes_now, event_nearby, minutes_since_restock:
+Valid (8, 2, 15, 0, 23, 10, 0, 100):
+('LOW RISK — no warning at the configured threshold', '5.2%', '50.0%', 'v0002')
+Missing temp_c (8, 2, None, 0, 23, 10, 0, 100):
+('Input error: Missing required input(s): temp_c', '—', '—', 'v0002')
+Out-of-range hour=4 (4, 2, 15, 0, 23, 10, 0, 100):
+('Input error: hour must be between 5 and 22', '—', '—', 'v0002')
+
+Exact invalid-version launch command:
+env MODEL_ROOT=registry MODEL_VERSION=v9999 conda run --no-capture-output -n lab10-ship-a-model python -m stationwatch.serve
+Actual application exit code: 1.
+Actual StationWatch stderr:
+StationWatch startup error: Registry version 'v9999' is unavailable. Available versions: v0001, v0002
+The Conda wrapper also reported that the command failed (exit 1). A separate
+read of captured stdout and stderr confirmed no `Traceback` text. The expected
+startup failure names v9999 and lists both available versions.
+
+Verification notes and process cleanup:
+The first in-sandbox HTTP probe was blocked by the sandbox socket permission;
+an initial helper also attempted to import `requests`, which is not installed.
+The authorized live retry used the installed Gradio client and succeeded for
+all three API cases above. The shell cleanup command exited 143 because its
+process-match cleanup also matched the verification shell; an independent
+process listing afterward found no StationWatch application process remaining.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 import uuid
 from dataclasses import asdict, replace
@@ -37,7 +38,9 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--model-type", choices=("logistic", "forest"))
     sweep.add_argument("--logistic-c", type=float)
     sweep.add_argument("--forest-n-estimators", type=int)
-    sweep.add_argument("--forest-max-depth", type=_nullable_int)
+    sweep.add_argument(
+        "--forest-max-depth", type=_nullable_int, default=argparse.SUPPRESS
+    )
     sweep.add_argument("--warning-threshold", type=float)
     sweep.add_argument("--runs-dir")
     sweep.add_argument("--registry-dir")
@@ -80,11 +83,13 @@ def config_from_args(args: argparse.Namespace) -> Config:
         "runs_dir": "runs_dir",
         "registry_dir": "registry_dir",
     }
-    explicit = {
-        field: getattr(args, argument)
-        for argument, field in arg_to_field.items()
-        if getattr(args, argument, None) is not None
-    }
+    explicit: dict[str, Any] = {}
+    for argument, field in arg_to_field.items():
+        if not hasattr(args, argument):
+            continue
+        value = getattr(args, argument)
+        if value is not None or argument == "forest_max_depth":
+            explicit[field] = value
     return load_config(getattr(args, "config_path", None), overrides=explicit)
 
 
@@ -553,7 +558,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "sweep":
-        config = config_from_args(args)
+        try:
+            config = config_from_args(args)
+        except (OSError, ValueError) as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return 2
         summary = run_sweep(config, args.reports_dir)
         selected = summary["selected_candidate"]
         report_paths = (

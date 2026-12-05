@@ -58,6 +58,7 @@ class Config:
 
 _CONFIG_FIELDS = {field.name for field in fields(Config)}
 _ENV_FIELDS = {f"STATIONWATCH_{name.upper()}": name for name in _CONFIG_FIELDS}
+_SERVING_ENV_FIELDS = {"STATIONWATCH_HOST", "STATIONWATCH_PORT"}
 
 
 def _validate_keys(values: Mapping[str, Any], source: str) -> None:
@@ -73,7 +74,9 @@ def _parse_environment(environ: Mapping[str, str]) -> dict[str, Any]:
     unknown = sorted(
         key
         for key in environ
-        if key.startswith("STATIONWATCH_") and key not in _ENV_FIELDS
+        if key.startswith("STATIONWATCH_")
+        and key not in _ENV_FIELDS
+        and key not in _SERVING_ENV_FIELDS
     )
     if unknown:
         raise ValueError(

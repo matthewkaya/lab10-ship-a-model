@@ -165,7 +165,40 @@ def test_false_positive_and_false_negative_explanations(registry) -> None:
     content = generate_model_card("v0002", root).read_text()
     assert "False positives are unnecessary stockout warnings" in content
     assert "False negatives are missed stockout risks" in content
+    assert (
+        "On validation, this model produced 129 false negatives and 66 false positives"
+        in content
+    )
+    assert (
+        "On held-out test data, it produced 116 false negatives and 77 false positives"
+        in content
+    )
+    assert (
+        "largest single observed error count was 129 missed stockout risks" in content
+    )
     assert "Accuracy alone is misleading" in content
+
+
+def test_validation_only_card_reports_its_actual_operational_error_counts(
+    registry,
+) -> None:
+    root, _ = registry
+    content = generate_model_card("v0001", root).read_text()
+    assert (
+        "On validation, this model produced 129 false negatives and 66 false positives"
+        in content
+    )
+    assert "129 missed stockout risks" in content
+    assert "held-out test data" not in content
+
+
+def test_baseline_accuracy_explanation_uses_metadata(registry) -> None:
+    root, records = registry
+    metadata = records["v0001"]
+    metadata["baseline_validation_metrics"]["accuracy"] = 0.5
+    (root / "v0001" / "metadata.json").write_text(json.dumps(metadata))
+    content = generate_model_card("v0001", root).read_text()
+    assert "majority baseline reaches 0.5000 accuracy" in content
 
 
 def test_synthetic_data_and_real_world_limits(registry) -> None:

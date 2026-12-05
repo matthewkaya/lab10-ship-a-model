@@ -81,10 +81,11 @@ def _validate_metadata(metadata: dict[str, Any], expected_version: str) -> None:
         raise ValueError("Registry validation_metrics must be a JSON object")
     if not isinstance(metadata["baseline_validation_metrics"], dict):
         raise ValueError("Registry baseline_validation_metrics must be a JSON object")
-    if expected_version == "v0002" and not isinstance(
-        metadata.get("test_metrics"), dict
-    ):
-        raise ValueError("Shipped model v0002 requires final test_metrics in metadata")
+    test_metrics = metadata.get("test_metrics")
+    if test_metrics is not None and not isinstance(test_metrics, dict):
+        raise ValueError("Registry test_metrics must be a JSON object when present")
+    if metadata.get("shipped_model") is True and test_metrics is None:
+        raise ValueError("A shipped model requires final test_metrics in metadata")
 
 
 def render_model_card(metadata: dict[str, Any]) -> str:
@@ -127,18 +128,19 @@ def render_model_card(metadata: dict[str, Any]) -> str:
         ("Majority baseline (validation)", baseline),
         ("Model (validation)", validation),
     ]
-    if version == "v0001":
+    test_metrics = metadata.get("test_metrics")
+    if test_metrics is None:
         evaluation_note = (
-            "**Evaluation scope:** This random-forest candidate was evaluated on "
-            "validation data only; it was not evaluated on held-out test rows."
+            "**Evaluation scope:** This candidate was evaluated on validation "
+            "data only; it was not evaluated on held-out test rows."
         )
     else:
-        result_rows.append(("Model (held-out test)", metadata["test_metrics"]))
+        result_rows.append(("Model (held-out test)", test_metrics))
         evaluation_note = (
             "**Evaluation scope:** The selected model was evaluated on held-out "
             "test rows once."
         )
-    shipped = metadata.get("shipped_model") is True and version == "v0002"
+    shipped = metadata.get("shipped_model") is True
     title = f"# StationWatch Model Card — {version}"
     shipped_note = "\n\n**Shipped demonstration model.**" if shipped else ""
     features = ", ".join(f"`{name}`" for name in metadata["feature_names"])
@@ -163,12 +165,45 @@ def render_model_card(metadata: dict[str, Any]) -> str:
         "stratification into 3,600 training, 1,200 validation, and 1,200 test "
         "rows; only training rows were used to fit the model."
     )
+    error_counts = [("validation", validation)]
+    if test_metrics is not None:
+        error_counts.append(("test", test_metrics))
+    operational_counts = [
+        (dataset, name, metrics[name])
+        for dataset, metrics in error_counts
+        for name in ("false_negatives", "false_positives")
+    ]
+    most_significant_dataset, most_significant_error, most_significant_count = max(
+        operational_counts, key=lambda entry: entry[2]
+    )
+    validation_fp = validation["false_positives"]
+    validation_fn = validation["false_negatives"]
+    count_explanations = (
+        f"On validation, this model produced {validation_fn} false negatives and "
+        f"{validation_fp} false positives."
+    )
+    if test_metrics is not None:
+        count_explanations += (
+            f" On held-out test data, it produced "
+            f"{test_metrics['false_negatives']} false negatives and "
+            f"{test_metrics['false_positives']} false positives."
+        )
+    error_label = (
+        "missed stockout risks (false negatives)"
+        if most_significant_error == "false_negatives"
+        else "unnecessary warnings (false positives)"
+    )
+    baseline_accuracy = _number(baseline, "accuracy")
+    baseline_f1 = _number(baseline, "f1")
     error_explanation = (
         "False positives are unnecessary stockout warnings that may prompt "
         "avoidable restocking work. False negatives are missed stockout risks "
-        "that may leave a station without bikes. Accuracy alone is misleading "
-        "here: the majority baseline reaches about 74.8% accuracy by predicting "
-        "the negative class every time, while its positive-class F1 is 0."
+        "that may leave a station without bikes. "
+        f"{count_explanations} The largest single observed error count was "
+        f"{most_significant_count} {error_label} on {most_significant_dataset}. "
+        f"Accuracy alone is misleading here: the majority baseline reaches "
+        f"{baseline_accuracy} accuracy by predicting the negative class every "
+        f"time, while its positive-class F1 is {baseline_f1}."
     )
     limits = (
         "The data is synthetic and does not establish real-world production "

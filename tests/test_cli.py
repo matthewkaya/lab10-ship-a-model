@@ -29,6 +29,55 @@ def test_cli_configuration_precedence(tmp_path, monkeypatch) -> None:
     assert config.warning_threshold == 0.6
 
 
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ([], 10),
+        (["--forest-max-depth", "none"], None),
+        (["--forest-max-depth", "7"], 7),
+    ],
+)
+def test_nullable_forest_depth_cli_override(arguments, expected) -> None:
+    parsed = cli.build_parser().parse_args(["sweep", *arguments])
+    assert cli.config_from_args(parsed).forest_max_depth == expected
+
+
+def test_nullable_forest_depth_respects_yaml_environment_and_cli(
+    tmp_path, monkeypatch
+) -> None:
+    config_path = tmp_path / "forest.yaml"
+    config_path.write_text("forest_max_depth: 4\n")
+    monkeypatch.setenv("STATIONWATCH_FOREST_MAX_DEPTH", "6")
+
+    yaml_only = cli.build_parser().parse_args(["sweep", "--config", str(config_path)])
+    environment = cli.build_parser().parse_args(
+        ["sweep", "--config", str(config_path), "--forest-max-depth", "none"]
+    )
+    cli_value = cli.build_parser().parse_args(
+        ["sweep", "--config", str(config_path), "--forest-max-depth", "8"]
+    )
+
+    monkeypatch.delenv("STATIONWATCH_FOREST_MAX_DEPTH")
+    assert cli.config_from_args(yaml_only).forest_max_depth == 4
+    monkeypatch.setenv("STATIONWATCH_FOREST_MAX_DEPTH", "6")
+    omitted = cli.build_parser().parse_args(["sweep", "--config", str(config_path)])
+    assert cli.config_from_args(omitted).forest_max_depth == 6
+    assert cli.config_from_args(environment).forest_max_depth is None
+    assert cli.config_from_args(cli_value).forest_max_depth == 8
+
+
+def test_cli_reports_configuration_errors_without_traceback(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("STATIONWATCH_SEEDZ", "4")
+    exit_code = cli.main(["sweep"])
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "Configuration error:" in captured.err
+    assert "STATIONWATCH_SEEDZ" in captured.err
+    assert "Traceback" not in captured.err
+
+
 @pytest.fixture
 def sweep_result(tmp_path, monkeypatch):
     runs_dir = tmp_path / "runs"
