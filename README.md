@@ -78,7 +78,9 @@ Logistic Regression C=1.0 was selected: its F1 exactly matched C=10.0 for the be
 
 The selected Logistic Regression was repeated with model seeds 2026, 2027, and 2028 on the same split. Validation metric means and ranges were: accuracy 0.8392 (range 0.0000), precision 0.7206 (0.0000), recall 0.5894 (0.0000), and F1 0.6485 (0.0000). The default deterministic `lbfgs` solver is unaffected by `random_state`, so equal scores here do not show robustness to new data partitions or operating conditions.
 
-The committed results reproduce deterministically in the same pinned environment. Small cross-platform numerical differences, including Random Forest differences on macOS ARM64, have been externally reported but were not independently reproduced for this audit; they do not replace or alter the official results below.
+The committed results were reproduced in the documented Linux environment. Results may vary slightly across platforms; cross-platform numerical differences were not independently assessed.
+
+A public fresh clone using `environment.yml` passed Ruff, all 131 tests, and `pip check`. Its isolated validation sweep reproduced the official candidate metrics, training fingerprint, selection, and seed summaries. Final test evaluation was not repeated.
 
 On the one-time held-out evaluation, v0002 scored accuracy 0.8392, precision 0.7072, recall 0.6159, F1 0.6584, average precision 0.7497, and ROC-AUC 0.9035. Its confusion matrix was TN=821, FP=77, FN=116, TP=186. See [`reports/final.json`](reports/final.json) for full results; no other registry model was evaluated on test rows.
 
@@ -93,15 +95,15 @@ The registry checks each `model.joblib` SHA-256 against its `metadata.json` befo
 
 ## Running the app
 
-The verified default command is:
+Start the shipped demonstration model with:
 
 ```bash
-conda run --no-capture-output -n lab10-ship-a-model python -u -m stationwatch.serve
+MODEL_ROOT=registry MODEL_VERSION=v0002 python -m stationwatch.serve
 ```
 
 It binds to `0.0.0.0:7860`, loads the latest registry model (currently v0002), and does not train. In Codespaces, open the **Ports** panel, forward port **7860** if it is not already forwarded, and open the forwarded application URL. You can set serving options with `MODEL_ROOT` (default `registry`) and `MODEL_VERSION` (default `latest`, or a version such as `v0002`); command-line `--model-root` and `--model-version` override those values. `STATIONWATCH_HOST` and `STATIONWATCH_PORT` set the bind host and port (defaults `0.0.0.0` and `7860`), with `--host` and `--port` as CLI overrides. These are serving settings, separate from the model configuration above. No secrets are required.
 
-For example, the verified input `(8, 2, 15, 0, 23, 10, 0, 100)` returned “LOW RISK — no warning at the configured threshold”, a stockout probability of `5.2%`, a `50.0%` warning threshold, and model `v0002`. The app check records this and error responses for missing and out-of-range inputs: [`reports/app_check.txt`](reports/app_check.txt).
+For example, the input `(8, 2, 15, 0, 23, 10, 0, 100)` returned “LOW RISK — no warning at the configured threshold”, a stockout probability of `5.2%`, a `50.0%` warning threshold, and model `v0002`. The app check records this and errors for missing, out-of-range, and fractional integer inputs: [`reports/app_check.txt`](reports/app_check.txt).
 
 ## Tests
 
