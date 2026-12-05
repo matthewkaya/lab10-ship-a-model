@@ -124,11 +124,16 @@ def record_run(
     result: TrainingResult,
     *,
     sweep_id: str,
+    experiment_kind: str = "run",
     project_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Append a completed result to ``Config.runs_dir/runs.jsonl`` and return it."""
     if not isinstance(sweep_id, str) or not sweep_id.strip():
         raise ValueError("sweep_id must be a non-empty string")
+    if experiment_kind not in {"run", "candidate", "seed_sensitivity"}:
+        raise ValueError(
+            "experiment_kind must be 'run', 'candidate', or 'seed_sensitivity'"
+        )
     metrics = _metrics_dict(result)
     durations = {
         "training_duration_seconds": result.training_duration_seconds,
@@ -140,12 +145,15 @@ def record_run(
 
     repo = Path(project_root) if project_root else Path(__file__).resolve().parents[2]
     commit, dirty_status = _git_metadata(repo)
+    effective_config = asdict(result.config)
+    effective_config["model_type"] = result.model_type
     record: dict[str, Any] = {
         "run_id": str(uuid.uuid4()),
         "timestamp_utc": datetime.now(UTC).isoformat(),
         "sweep_id": sweep_id,
+        "experiment_kind": experiment_kind,
         "model_type": result.model_type,
-        "configuration": asdict(result.config),
+        "configuration": effective_config,
         "hyperparameters": _hyperparameters(result),
         "model_seed": result.model_seed,
         "split_seed": result.split_seed,
@@ -200,6 +208,7 @@ def read_runs(
                     f"missing fields: {', '.join(missing)}"
                 )
             _validate_record(record, path, line_number)
+            record.setdefault("experiment_kind", "run")
             if model_type is not None and record["model_type"] != model_type:
                 continue
             if sweep_id is not None and record["sweep_id"] != sweep_id:
@@ -279,13 +288,17 @@ def export_runs_csv(
     runs_dir: str | Path = "runs",
     *,
     sweep_id: str | None = None,
+    sweep_ids: set[str] | None = None,
 ) -> Path:
     """Export flattened configuration, provenance, and validation metrics to CSV."""
     records = read_runs(runs_dir, sweep_id=sweep_id)
+    if sweep_ids is not None:
+        records = [record for record in records if record["sweep_id"] in sweep_ids]
     columns = [
         "run_id",
         "timestamp_utc",
         "sweep_id",
+        "experiment_kind",
         "model_type",
         "configuration",
         "hyperparameters",
@@ -312,7 +325,7 @@ def export_runs_csv(
     destination = Path(output_path).expanduser()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for record in records:
             metrics = record["validation_metrics"]
