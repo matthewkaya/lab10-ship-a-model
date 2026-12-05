@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Literal
 
 import numpy as np
@@ -56,6 +57,8 @@ class TrainingResult:
     model_seed: int
     split_seed: int
     training_fingerprint: str
+    training_duration_seconds: float
+    evaluation_duration_seconds: float
     validation_metrics: ValidationMetrics
 
 
@@ -144,11 +147,15 @@ def train_model(
     if type(selected_seed) is not int or not 0 <= selected_seed <= 2**32 - 1:
         raise ValueError("model_seed must be an integer from 0 through 4294967295")
     estimator = _make_estimator(selected_type, config, selected_seed)
+    training_started = perf_counter()
     estimator.fit(split.X_train, split.y_train)
+    training_duration = perf_counter() - training_started
+    evaluation_started = perf_counter()
     probabilities = positive_class_probabilities(estimator, split.X_validation)
     metrics = calculate_validation_metrics(
         split.y_validation, probabilities, config.warning_threshold
     )
+    evaluation_duration = perf_counter() - evaluation_started
     return TrainingResult(
         estimator=estimator,
         config=config,
@@ -156,5 +163,7 @@ def train_model(
         model_seed=selected_seed,
         split_seed=split.split_seed,
         training_fingerprint=split.training_fingerprint,
+        training_duration_seconds=training_duration,
+        evaluation_duration_seconds=evaluation_duration,
         validation_metrics=metrics,
     )
