@@ -1,0 +1,85 @@
+{
+  "artifact_sha256": "da8f718b58afa27e0051b3215c6cba87009229176e5135e4f78aa776a624ed99",
+  "baseline_validation_metrics": {
+    "accuracy": 0.7483333333333333,
+    "average_precision": 0.25166666666666665,
+    "confusion_matrix": [
+      [
+        898,
+        0
+      ],
+      [
+        302,
+        0
+      ]
+    ],
+    "f1": 0.0,
+    "false_negatives": 302,
+    "false_positives": 0,
+    "precision": 0.0,
+    "recall": 0.0,
+    "roc_auc": 0.5,
+    "true_negatives": 898,
+    "true_positives": 0
+  },
+  "created_at_utc": "2026-12-05T00:49:04.173173+00:00",
+  "feature_names": [
+    "hour",
+    "weekday",
+    "temp_c",
+    "rain_mm",
+    "capacity",
+    "bikes_now",
+    "event_nearby",
+    "minutes_since_restock"
+  ],
+  "git_commit": "8e8479da2ad8e6209010aa6ad4c6730a1ecfe047",
+  "library_versions": {
+    "PyYAML": "6.0.4",
+    "joblib": "1.6.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1"
+  },
+  "model_configuration": {
+    "forest_max_depth": 10,
+    "forest_n_estimators": 100,
+    "logistic_c": 1.0,
+    "model_type": "forest",
+    "registry_dir": "registry",
+    "runs_dir": "runs",
+    "seed": 2026,
+    "warning_threshold": 0.5
+  },
+  "model_seed": 2026,
+  "model_type": "forest",
+  "python_version": "3.12.16",
+  "registry_version": "v0001",
+  "shipped_model": false,
+  "source_experiment_run_id": "17c56f91-5fd2-4fe9-b3a3-ccfad103078a",
+  "split_seed": 2026,
+  "training_fingerprint": "fb68cdad94c393491f985e4370c9d0cc686c7299883a14370575f79e9d86683f",
+  "validation_metrics": {
+    "accuracy": 0.8375,
+    "average_precision": 0.732633533518986,
+    "confusion_matrix": [
+      [
+        832,
+        66
+      ],
+      [
+        129,
+        173
+      ]
+    ],
+    "f1": 0.6395563770794824,
+    "false_negatives": 129,
+    "false_positives": 66,
+    "precision": 0.7238493723849372,
+    "recall": 0.5728476821192053,
+    "roc_auc": 0.8835491673918495,
+    "true_negatives": 832,
+    "true_positives": 173
+  },
+  "warning_threshold": 0.5
+}

@@ -105,6 +105,14 @@ def calculate_validation_metrics(
     )
 
 
+def calculate_test_metrics(
+    estimator: Any, split: DataSplit, threshold: float
+) -> ValidationMetrics:
+    """Evaluate held-out test rows once during explicit finalization only."""
+    probabilities = positive_class_probabilities(estimator, split.X_test)
+    return calculate_validation_metrics(split.y_test, probabilities, threshold)
+
+
 def _make_estimator(model_type: ModelType, config: Config, model_seed: int) -> Any:
     if model_type == "baseline":
         return DummyClassifier(strategy="most_frequent")

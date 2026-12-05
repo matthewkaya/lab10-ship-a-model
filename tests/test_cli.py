@@ -2,12 +2,18 @@
 
 import csv
 import json
+from dataclasses import replace
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from stationwatch import cli
 from stationwatch.config import Config
+from stationwatch.data import DataSplit
+from stationwatch.registry import list_versions, load_model, read_metadata
 from stationwatch.tracking import read_runs
+from stationwatch.train import train_model
 
 
 def test_cli_configuration_precedence(tmp_path, monkeypatch) -> None:
@@ -158,3 +164,111 @@ def test_sweep_reproducibility(tmp_path) -> None:
     assert [
         item["validation_metrics"] for item in results[0]["seed_sensitivity"]["runs"]
     ] == [item["validation_metrics"] for item in results[1]["seed_sensitivity"]["runs"]]
+
+
+def test_final_evaluation_and_registry_are_protected(tmp_path, monkeypatch) -> None:
+    rng = np.random.default_rng(19)
+
+    def features(count):
+        values = rng.normal(size=(count, len(cli.FEATURES)))
+        return pd.DataFrame(values, columns=cli.FEATURES)
+
+    X_train = features(80)
+    y_train = pd.Series((X_train["hour"] > 0).astype(int), index=X_train.index)
+    X_validation = features(20)
+    y_validation = pd.Series(
+        (X_validation["hour"] > 0).astype(int), index=X_validation.index
+    )
+    X_test = features(20)
+    y_test = pd.Series((X_test["hour"] > 0).astype(int), index=X_test.index)
+    split = DataSplit(
+        X_train=X_train,
+        y_train=y_train,
+        X_validation=X_validation,
+        y_validation=y_validation,
+        X_test=X_test,
+        y_test=y_test,
+        split_seed=2026,
+        training_fingerprint="synthetic-training-fingerprint",
+    )
+    config = Config(
+        seed=2026,
+        model_type="logistic",
+        logistic_c=1.0,
+        warning_threshold=0.5,
+        runs_dir=str(tmp_path / "runs"),
+        registry_dir=str(tmp_path / "registry"),
+    )
+    logistic_result = train_model(split, config, model_type="logistic", model_seed=2026)
+    forest_config = replace(
+        config,
+        model_type="forest",
+        forest_n_estimators=100,
+        forest_max_depth=10,
+    )
+    forest_result = train_model(
+        split, forest_config, model_type="forest", model_seed=2026
+    )
+    baseline_result = train_model(split, config, model_type="baseline", model_seed=2026)
+    selected = cli._candidate_summary("Logistic Regression C=1", logistic_result)
+    forest = cli._candidate_summary("Random Forest depth 10", forest_result)
+    baseline = cli._candidate_summary("Majority baseline", baseline_result)
+
+    def source_record(candidate, run_id):
+        return {
+            "experiment_kind": "candidate",
+            "sweep_id": "synthetic-sweep",
+            "model_type": candidate["model_type"],
+            "configuration": candidate["configuration"],
+            "model_seed": candidate["model_seed"],
+            "split_seed": candidate["split_seed"],
+            "training_fingerprint": candidate["training_fingerprint"],
+            "validation_metrics": json.loads(
+                json.dumps(candidate["validation_metrics"])
+            ),
+            "run_id": run_id,
+        }
+
+    source_records = [
+        source_record(selected, "logistic-source"),
+        source_record(forest, "forest-source"),
+        source_record(baseline, "baseline-source"),
+    ]
+    selection = {
+        "candidate_sweep_id": "synthetic-sweep",
+        "split_seed": 2026,
+        "training_fingerprint": split.training_fingerprint,
+        "selected_candidate": selected,
+        "candidates": [baseline, selected, forest],
+    }
+    selection_path = tmp_path / "selection.json"
+    selection_path.write_text(json.dumps(selection))
+    final_path = tmp_path / "reports" / "final.json"
+    monkeypatch.setattr(cli, "create_data_split", lambda config: split)
+    monkeypatch.setattr(cli, "read_runs", lambda *args, **kwargs: source_records)
+    evaluation_count = 0
+    original_test_metrics = cli.calculate_test_metrics
+
+    def count_test_evaluation(*args, **kwargs):
+        nonlocal evaluation_count
+        evaluation_count += 1
+        return original_test_metrics(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "calculate_test_metrics", count_test_evaluation)
+    report = cli.finalize_selection(selection_path, final_path, project_root=tmp_path)
+    assert evaluation_count == 1
+    assert report["selected_run_id"] == "logistic-source"
+    assert report["test_metrics"]["accuracy"] >= 0
+    assert list_versions(config.registry_dir) == ["v0001", "v0002"]
+    forest_metadata = read_metadata("v0001", config.registry_dir)
+    logistic_metadata = read_metadata("v0002", config.registry_dir)
+    assert "test_metrics" not in forest_metadata
+    assert logistic_metadata["test_metrics"] == report["test_metrics"]
+    assert logistic_metadata["shipped_model"] is True
+    loaded = load_model("v0002", config.registry_dir)
+    np.testing.assert_array_equal(
+        loaded.predict(X_test), logistic_result.estimator.predict(X_test)
+    )
+    with pytest.raises(FileExistsError, match="refusing repeated"):
+        cli.finalize_selection(selection_path, final_path, project_root=tmp_path)
+    assert evaluation_count == 1

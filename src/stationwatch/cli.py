@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import tempfile
 import uuid
 from dataclasses import asdict, replace
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from statistics import mean
+from sys import version_info
 from time import perf_counter
 from typing import Any
 
 from stationwatch.config import Config, load_config
-from stationwatch.data import create_data_split
-from stationwatch.tracking import export_runs_csv, record_run
-from stationwatch.train import TrainingResult, train_model
+from stationwatch.data import FEATURES, create_data_split
+from stationwatch.registry import save_model
+from stationwatch.tracking import _git_metadata, export_runs_csv, read_runs, record_run
+from stationwatch.train import TrainingResult, calculate_test_metrics, train_model
 
 CANDIDATE_TOLERANCE = 0.01
 SEED_SENSITIVITY_SEEDS = (2026, 2027, 2028)
@@ -35,6 +40,15 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--warning-threshold", type=float)
     sweep.add_argument("--runs-dir")
     sweep.add_argument("--registry-dir")
+    finalize = commands.add_parser(
+        "finalize", help="evaluate the selected model once on held-out test data"
+    )
+    finalize.add_argument(
+        "--selection", type=Path, default=Path("reports/selection.json")
+    )
+    finalize.add_argument(
+        "--final-report", type=Path, default=Path("reports/final.json")
+    )
     return parser
 
 
@@ -278,11 +292,262 @@ def run_sweep(config: Config, reports_dir: str | Path = "reports") -> dict[str, 
     return summary
 
 
+def _json_metrics(metrics: Any) -> dict[str, Any]:
+    return json.loads(json.dumps(asdict(metrics), allow_nan=False))
+
+
+def _candidate_run(
+    runs_dir: str | Path, sweep_id: str, candidate: dict[str, Any]
+) -> dict[str, Any]:
+    expected_config = candidate["configuration"]
+    matches = [
+        record
+        for record in read_runs(runs_dir, sweep_id=sweep_id)
+        if record["experiment_kind"] == "candidate"
+        and record["model_type"] == candidate["model_type"]
+        and record["configuration"] == expected_config
+        and record["model_seed"] == candidate["model_seed"]
+        and record["split_seed"] == candidate["split_seed"]
+        and record["training_fingerprint"] == candidate["training_fingerprint"]
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Expected one source candidate run for {candidate['label']!r}; "
+            f"found {len(matches)}"
+        )
+    if matches[0]["validation_metrics"] != candidate["validation_metrics"]:
+        raise ValueError(
+            f"Recorded validation metrics disagree for {candidate['label']!r}"
+        )
+    return matches[0]
+
+
+def _registry_metadata(
+    result: TrainingResult,
+    source_run_id: str,
+    baseline_metrics: dict[str, Any],
+    project_root: str | Path,
+    *,
+    test_metrics: dict[str, Any] | None = None,
+    shipped: bool = False,
+) -> dict[str, Any]:
+    commit, _ = _git_metadata(project_root)
+    library_versions: dict[str, str] = {}
+    for package in ("numpy", "pandas", "scikit-learn", "PyYAML", "joblib"):
+        try:
+            library_versions[package] = version(package)
+        except PackageNotFoundError:
+            library_versions[package] = "unknown"
+    metadata: dict[str, Any] = {
+        "model_type": result.model_type,
+        "model_configuration": asdict(result.config),
+        "source_experiment_run_id": source_run_id,
+        "training_fingerprint": result.training_fingerprint,
+        "split_seed": result.split_seed,
+        "model_seed": result.model_seed,
+        "warning_threshold": result.config.warning_threshold,
+        "validation_metrics": _json_metrics(result.validation_metrics),
+        "baseline_validation_metrics": baseline_metrics,
+        "feature_names": list(FEATURES),
+        "git_commit": commit,
+        "python_version": ".".join(map(str, version_info[:3])),
+        "library_versions": library_versions,
+        "shipped_model": shipped,
+    }
+    if test_metrics is not None:
+        metadata["test_metrics"] = test_metrics
+    return metadata
+
+
+def finalize_selection(
+    selection_path: str | Path = "reports/selection.json",
+    final_report_path: str | Path = "reports/final.json",
+    *,
+    project_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Verify selected provenance, evaluate test once, and register models."""
+    final_path = Path(final_report_path)
+    if final_path.exists():
+        raise FileExistsError(
+            f"Final evaluation report already exists: {final_path}; "
+            "refusing repeated test evaluation"
+        )
+    selection_file = Path(selection_path)
+    try:
+        selection = json.loads(selection_file.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"Selection report not found: {selection_file}"
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed selection report {selection_file}: {exc}") from exc
+    if not isinstance(selection, dict):
+        raise ValueError("Selection report must contain a JSON object")
+
+    selected = selection.get("selected_candidate", {})
+    selected_config_data = selected.get("configuration", {})
+    if (
+        selected.get("model_type") != "logistic"
+        or selected_config_data.get("logistic_c") != 1.0
+    ):
+        raise ValueError("Finalization expects the selected Logistic Regression C=1.0")
+    config = Config(**selected_config_data)
+    split_seed = selection.get("split_seed")
+    model_seed = selected.get("model_seed")
+    fingerprint = selection.get("training_fingerprint")
+    if config.seed != split_seed or selected.get("split_seed") != split_seed:
+        raise ValueError("Selected configuration and recorded split seeds do not match")
+    if model_seed != 2026 or config.warning_threshold != 0.5:
+        raise ValueError(
+            "Finalization requires model seed 2026 and warning threshold 0.5"
+        )
+    if selected.get("training_fingerprint") != fingerprint:
+        raise ValueError(
+            "Selected candidate training fingerprint does not match the sweep"
+        )
+
+    registry_root = Path(config.registry_dir)
+    if registry_root.exists() and any(
+        child.is_dir() and child.name.startswith("v")
+        for child in registry_root.iterdir()
+    ):
+        raise FileExistsError(
+            f"Registry already contains version directories: {registry_root}"
+        )
+
+    sweep_id = selection.get("candidate_sweep_id")
+    runs_dir = config.runs_dir
+    selected_source = _candidate_run(runs_dir, sweep_id, selected)
+    candidates = selection.get("candidates", [])
+    baseline = next(
+        (item for item in candidates if item.get("model_type") == "baseline"), None
+    )
+    forest = next(
+        (
+            item
+            for item in candidates
+            if item.get("model_type") == "forest"
+            and item.get("configuration", {}).get("forest_n_estimators") == 100
+            and item.get("configuration", {}).get("forest_max_depth") == 10
+        ),
+        None,
+    )
+    if baseline is None or forest is None:
+        raise ValueError(
+            "Selection report is missing baseline or depth-10 forest results"
+        )
+    _candidate_run(runs_dir, sweep_id, baseline)
+    forest_source = _candidate_run(runs_dir, sweep_id, forest)
+
+    split = create_data_split(Config(seed=split_seed))
+    if split.training_fingerprint != fingerprint:
+        raise ValueError(
+            "Recreated training fingerprint does not match selected experiment"
+        )
+    if split.split_seed != split_seed:
+        raise ValueError("Recreated split seed does not match selected experiment")
+
+    root = Path(project_root) if project_root else Path(__file__).resolve().parents[2]
+    forest_config = Config(**forest["configuration"])
+    forest_result = train_model(
+        split, forest_config, model_type="forest", model_seed=forest["model_seed"]
+    )
+    if _json_metrics(forest_result.validation_metrics) != forest["validation_metrics"]:
+        raise ValueError(
+            "Recreated forest validation metrics do not match its experiment"
+        )
+    forest_version = save_model(
+        forest_result.estimator,
+        _registry_metadata(
+            forest_result,
+            forest_source["run_id"],
+            baseline["validation_metrics"],
+            root,
+        ),
+        registry_root,
+    )
+    if forest_version != "v0001":
+        raise ValueError(
+            f"Expected the validation-only forest as v0001, got {forest_version}"
+        )
+
+    selected_result = train_model(
+        split, config, model_type="logistic", model_seed=model_seed
+    )
+    if (
+        _json_metrics(selected_result.validation_metrics)
+        != selected["validation_metrics"]
+    ):
+        raise ValueError("Recreated selected validation metrics do not match the sweep")
+
+    test_metrics = _json_metrics(
+        calculate_test_metrics(
+            selected_result.estimator, split, config.warning_threshold
+        )
+    )
+    logistic_version = save_model(
+        selected_result.estimator,
+        _registry_metadata(
+            selected_result,
+            selected_source["run_id"],
+            baseline["validation_metrics"],
+            root,
+            test_metrics=test_metrics,
+            shipped=True,
+        ),
+        registry_root,
+    )
+    if logistic_version != "v0002":
+        raise ValueError(
+            f"Expected the shipped logistic model as v0002, got {logistic_version}"
+        )
+
+    commit, _ = _git_metadata(root)
+    report = {
+        "selected_run_id": selected_source["run_id"],
+        "selected_model_type": selected_result.model_type,
+        "configuration": asdict(config),
+        "training_fingerprint": fingerprint,
+        "split_seed": split_seed,
+        "model_seed": model_seed,
+        "git_commit": commit,
+        "validation_metrics": _json_metrics(selected_result.validation_metrics),
+        "test_metrics": test_metrics,
+        "library_versions": {
+            "python": ".".join(map(str, version_info[:3])),
+            "numpy": version("numpy"),
+            "pandas": version("pandas"),
+            "scikit-learn": version("scikit-learn"),
+            "joblib": version("joblib"),
+        },
+        "shipped_registry_version": logistic_version,
+        "validation_only_registry_version": forest_version,
+    }
+    final_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=final_path.parent,
+        prefix=f".{final_path.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        temp_path = Path(temporary.name)
+        temporary.write(
+            json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        )
+    try:
+        os.replace(temp_path, final_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    config = config_from_args(args)
     if args.command == "sweep":
+        config = config_from_args(args)
         summary = run_sweep(config, args.reports_dir)
         selected = summary["selected_candidate"]
         report_paths = (
@@ -294,6 +559,15 @@ def main(argv: list[str] | None = None) -> int:
             f"(validation F1={selected['validation_metrics']['f1']:.4f})"
         )
         print(f"Reports: {report_paths[0]}, {report_paths[1]}")
+        return 0
+    if args.command == "finalize":
+        report = finalize_selection(args.selection, args.final_report)
+        metrics = report["test_metrics"]
+        print(
+            f"Final test evaluation complete: F1={metrics['f1']:.4f}; "
+            f"shipped model={report['shipped_registry_version']}"
+        )
+        print(f"Report: {args.final_report}")
         return 0
     parser.error(f"Unknown command: {args.command}")
     return 2

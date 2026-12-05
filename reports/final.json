@@ -1,0 +1,71 @@
+{
+  "configuration": {
+    "forest_max_depth": 10,
+    "forest_n_estimators": 100,
+    "logistic_c": 1.0,
+    "model_type": "logistic",
+    "registry_dir": "registry",
+    "runs_dir": "runs",
+    "seed": 2026,
+    "warning_threshold": 0.5
+  },
+  "git_commit": "8e8479da2ad8e6209010aa6ad4c6730a1ecfe047",
+  "library_versions": {
+    "joblib": "1.6.0",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "python": "3.12.16",
+    "scikit-learn": "1.9.1"
+  },
+  "model_seed": 2026,
+  "selected_model_type": "logistic",
+  "selected_run_id": "e8b95876-6e52-497e-bef1-f7edadc64ab2",
+  "shipped_registry_version": "v0002",
+  "split_seed": 2026,
+  "test_metrics": {
+    "accuracy": 0.8391666666666666,
+    "average_precision": 0.7496889841215696,
+    "confusion_matrix": [
+      [
+        821,
+        77
+      ],
+      [
+        116,
+        186
+      ]
+    ],
+    "f1": 0.6584070796460177,
+    "false_negatives": 116,
+    "false_positives": 77,
+    "precision": 0.7072243346007605,
+    "recall": 0.6158940397350994,
+    "roc_auc": 0.9034978392011682,
+    "true_negatives": 821,
+    "true_positives": 186
+  },
+  "training_fingerprint": "fb68cdad94c393491f985e4370c9d0cc686c7299883a14370575f79e9d86683f",
+  "validation_metrics": {
+    "accuracy": 0.8391666666666666,
+    "average_precision": 0.7522533554046993,
+    "confusion_matrix": [
+      [
+        829,
+        69
+      ],
+      [
+        124,
+        178
+      ]
+    ],
+    "f1": 0.6484517304189436,
+    "false_negatives": 124,
+    "false_positives": 69,
+    "precision": 0.7206477732793523,
+    "recall": 0.5894039735099338,
+    "roc_auc": 0.8930515199339224,
+    "true_negatives": 829,
+    "true_positives": 178
+  },
+  "validation_only_registry_version": "v0001"
+}
