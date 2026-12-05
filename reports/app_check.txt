@@ -1,0 +1,68 @@
+StationWatch Phase 9 runtime verification
+Timestamp: 2026-12-05 UTC
+
+Launch and startup
+-----------------
+Successful launch command:
+conda run --no-capture-output -n lab10-ship-a-model python -u -m stationwatch.serve
+
+Actual startup output:
+* Running on local URL:  http://0.0.0.0:7860
+* To create a public link, set `share=True` in `launch()`.
+
+The default command uses host 0.0.0.0 and port 7860. The saved v0002 model
+loaded from the local registry; no model was retrained.
+
+Invalid model version
+---------------------
+Exact launch command:
+MODEL_ROOT=/workspaces/lab10-ship-a-model/registry MODEL_VERSION=v9999 conda run -n lab10-ship-a-model python -m stationwatch.serve
+
+Actual exit code: 1
+Actual error:
+FileNotFoundError: Registry version 'v9999' is unavailable. Available versions: v0001, v0002
+
+Live application API
+--------------------
+The Gradio client connected to http://127.0.0.1:7860/ and printed:
+Loaded as API: http://127.0.0.1:7860/
+
+Predict API: /predict. Inputs are ordered as hour, weekday, temp_c, rain_mm,
+capacity, bikes_now, event_nearby, minutes_since_restock.
+
+Valid input (8, 2, 15, 0, 23, 10, 0, 100) returned:
+('LOW RISK — no warning at the configured threshold', '5.2%', '50.0%', 'v0002')
+
+Missing temp_c returned:
+('Input error: Missing required input(s): temp_c', '—', '—', 'v0002')
+
+Out-of-range hour=4 returned:
+('Input error: hour must be between 5 and 22', '—', '—', 'v0002')
+
+Clear API (/lambda) returned:
+(None, None, None, None, None, None, None, None, '', '', '', '')
+
+UI verification
+---------------
+The live Gradio configuration contains the Predict and Clear buttons and
+the /predict and /lambda actions. It displays the risk status, probability,
+warning threshold, and model version. Probability and threshold are formatted
+as human-readable percentages (for example 5.2% and 50.0%). The header says
+the served model is v0002 and identifies the demo as using synthetic data;
+it also says the app does not dispatch staff.
+
+Checks
+------
+Ruff lint: passed (All checks passed!)
+Ruff format: passed (2 files already formatted)
+Pytest: 118 passed, 1 third-party OpenTelemetry deprecation warning.
+The held-out test set was not accessed. Training and finalization were not run.
+
+Integrity SHA-256
+-----------------
+registry/v0001/model.joblib  da8f718b58afa27e0051b3215c6cba87009229176e5135e4f78aa776a624ed99
+registry/v0001/metadata.json cb90f934d77042ab7963b855651228b8aae391131dcc15838d52b0fe8fb66e5a
+registry/v0002/model.joblib  c8a479b331c52da50bbd61894ca8370cfb778676a365ed16e7f1d14a7f319189
+registry/v0002/metadata.json bc15f5159064121d2991b1e514718d4d0e587908c885ef5e0e880f4361b7fbac
+reports/final.json          2b2e07fc7fd22b3392dbdb2bf2aaabb67d318d715af479a0228681d003d4c8f9
+bike_data.py                be606870574f0f0856f4c6424ea9363b31a30c9455621bb9100572a2e29659a1
