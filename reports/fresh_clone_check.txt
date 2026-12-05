@@ -1,0 +1,161 @@
+StationWatch independent fresh-clone verification
+Verification date: 2026-12-05
+
+Repository identity and provenance
+----------------------------------
+Original repository HEAD before verification: b00f89de6a3857be49096ec937d589af9bbbd1ed
+Fresh clone command:
+git clone https://github.com/matthewkaya/lab10-ship-a-model.git /tmp/stationwatch-fresh-b00f89de
+Actual clone output: Cloning into '/tmp/stationwatch-fresh-b00f89de'...
+Fresh clone HEAD: b00f89de6a3857be49096ec937d589af9bbbd1ed
+Git commit count: 11 (initial upload plus 10 later project commits).
+The 10 commits after the initial upload are meaningful setup, configuration,
+data, training, tracking, sweep, registry, cards, app, and documentation work.
+All 11 commits have author Muharrem Kaya
+(83833026+matthewkaya@users.noreply.github.com).
+First commit: e0efcf285d90d751084aed70abda1646734541ef
+Actual first-commit file list: bike_data.py
+bike_data.py SHA-256: be606870574f0f0856f4c6424ea9363b31a30c9455621bb9100572a2e29659a1
+
+Environment and pinned dependencies
+------------------------------------
+Exact environment creation command:
+conda env create --name stationwatch-fresh-b00f89de --file /tmp/stationwatch-fresh-b00f89de/environment.yml
+Actual result: exit code 0; environment created at
+/opt/conda/envs/stationwatch-fresh-b00f89de. The install built and installed
+stationwatch 0.1.0 in editable mode.
+Actual Python and imported package:
+Python 3.12.16
+stationwatch /tmp/stationwatch-fresh-b00f89de/src/stationwatch/__init__.py
+Pinned direct dependency versions (all matched):
+numpy 2.5.5; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0;
+PyYAML 6.0.4; gradio 6.33.0; pytest 9.2.0; ruff 0.17.6.
+Command: conda run -n stationwatch-fresh-b00f89de python -m pip check
+Actual output: No broken requirements found.
+
+Quality checks
+--------------
+Command: conda run -n stationwatch-fresh-b00f89de python -m ruff format --check .
+Actual output: 22 files already formatted
+Command: conda run -n stationwatch-fresh-b00f89de python -m ruff check .
+Actual output: All checks passed!
+Command: conda run -n stationwatch-fresh-b00f89de python -m pytest
+Actual result: 118 passed, 1 warning in 18.60s.
+The warning is from installed FastAPI telemetry importing deprecated
+opentelemetry._logs; it is not a StationWatch test failure.
+
+Committed registry and cards
+----------------------------
+Artifact hashes were checked against metadata before deserialization.
+registry/v0001/model.joblib:
+da8f718b58afa27e0051b3215c6cba87009229176e5135e4f78aa776a624ed99
+registry/v0001/metadata.json:
+cb90f934d77042ab7963b855651228b8aae391131dcc15838d52b0fe8fb66e5a
+registry/v0002/model.joblib:
+c8a479b331c52da50bbd61894ca8370cfb778676a365ed16e7f1d14a7f319189
+registry/v0002/metadata.json:
+bc15f5159064121d2991b1e514718d4d0e587908c885ef5e0e880f4361b7fbac
+Both committed artifacts loaded after checksum verification: v0001 is a
+RandomForestClassifier and v0002 is a Pipeline. Both model cards contain
+## Intended use, ## Model, ## Data, ## Results, and ## Limits.
+
+Experiment reproduction (isolated output paths)
+------------------------------------------------
+Exact command (all STATIONWATCH configuration environment variables unset):
+env -u STATIONWATCH_SEED -u STATIONWATCH_MODEL_TYPE -u STATIONWATCH_LOGISTIC_C -u STATIONWATCH_FOREST_N_ESTIMATORS -u STATIONWATCH_FOREST_MAX_DEPTH -u STATIONWATCH_WARNING_THRESHOLD -u STATIONWATCH_RUNS_DIR -u STATIONWATCH_REGISTRY_DIR conda run -n stationwatch-fresh-b00f89de python -m stationwatch.cli sweep --config configs/base.yaml --reports-dir /tmp/stationwatch-repro-b00f89de/reports --runs-dir /tmp/stationwatch-repro-b00f89de/runs --registry-dir /tmp/stationwatch-repro-b00f89de/registry
+Actual output:
+Selected Logistic Regression C=1 (validation F1=0.6485)
+Reports: /tmp/stationwatch-repro-b00f89de/reports/results.csv, /tmp/stationwatch-repro-b00f89de/reports/selection.json
+
+Comparison with committed reports: 7 candidate configurations and 3 seed
+sensitivity runs matched. Candidate configurations and hyperparameters,
+training fingerprint, all validation metrics and confusion counts matched
+exactly. Reproduced training fingerprint:
+fb68cdad94c393491f985e4370c9d0cc686c7299883a14370575f79e9d86683f.
+Selected model: Logistic Regression C=1. Effectively tied candidates:
+Logistic Regression C=1, Logistic Regression C=10, and Random Forest
+100 trees at depth 10. Seed sensitivity means, minima, maxima, and ranges
+matched exactly for accuracy, precision, recall, and F1; all four ranges
+were 0.0. Run IDs, timestamps, durations, Git provenance, and isolated output
+directory values were excluded or normalized in comparisons.
+
+Reproduced candidate validation metrics (accuracy, precision, recall, F1,
+average precision; then false positives and false negatives):
+Majority baseline: 0.7483, 0.0000, 0.0000, 0.0000, 0.2517; FP 0, FN 302.
+Logistic C=0.1: 0.8342, 0.7155, 0.5662, 0.6322, 0.7529; FP 68, FN 131.
+Logistic C=1: 0.8392, 0.7206, 0.5894, 0.6485, 0.7523; FP 69, FN 124.
+Logistic C=10: 0.8392, 0.7206, 0.5894, 0.6485, 0.7523; FP 69, FN 124.
+Forest depth 5: 0.8342, 0.7373, 0.5298, 0.6166, 0.7320; FP 57, FN 142.
+Forest depth 10: 0.8375, 0.7238, 0.5728, 0.6396, 0.7326; FP 66, FN 129.
+Forest unlimited depth: 0.8283, 0.6805, 0.5993, 0.6373, 0.7172; FP 85, FN 121.
+Seed means were accuracy 0.8391666667, precision 0.7206477733,
+recall 0.5894039735, F1 0.6484517304; each minimum equaled its maximum
+and each range was 0.0.
+
+Finalization (isolated output paths only)
+-----------------------------------------
+Exact command:
+conda run -n stationwatch-fresh-b00f89de python -m stationwatch.cli finalize --selection /tmp/stationwatch-repro-b00f89de/reports/selection.json --final-report /tmp/stationwatch-repro-b00f89de/reports/final.json
+Actual output:
+Final test evaluation complete: F1=0.6584; shipped model=v0002
+Report: /tmp/stationwatch-repro-b00f89de/reports/final.json
+Validation and held-out test metrics matched committed reports/final.json
+exactly. Test metrics: accuracy 0.8391666667; precision 0.7072243346;
+recall 0.6158940397; F1 0.6584070796; average precision 0.7496889841;
+ROC-AUC 0.9034978392; TN 821, FP 77, FN 116, TP 186.
+Isolated registry versions were v0001 and v0002. v0001 was validation-only;
+v0002 was shipped. Both generated artifacts passed checksum verification,
+loaded, and had regenerated cards with all five required headings.
+Reproduced v0001 SHA-256: da8f718b58afa27e0051b3215c6cba87009229176e5135e4f78aa776a624ed99
+Reproduced v0002 SHA-256: c8a479b331c52da50bbd61894ca8370cfb778676a365ed16e7f1d14a7f319189
+Reproduced artifact sizes: v0001 3,854,137 bytes; v0002 1,937 bytes.
+
+Application runtime
+-------------------
+Exact documented startup command, run from the fresh clone:
+conda run --no-capture-output -n stationwatch-fresh-b00f89de python -u -m stationwatch.serve
+Actual startup output:
+* Running on local URL:  http://0.0.0.0:7860
+* To create a public link, set `share=True` in `launch()`.
+Gradio client output and live API responses:
+Loaded as API: http://127.0.0.1:7860/
+VALID ('LOW RISK — no warning at the configured threshold', '5.2%', '50.0%', 'v0002')
+MISSING ('Input error: Missing required input(s): temp_c', '—', '—', 'v0002')
+INVALID ('Input error: hour must be between 5 and 22', '—', '—', 'v0002')
+Exact invalid-version command:
+MODEL_VERSION=v9999 conda run -n stationwatch-fresh-b00f89de python -m stationwatch.serve
+Actual exit code: 1
+Actual error:
+FileNotFoundError: Registry version 'v9999' is unavailable. Available versions: v0001, v0002
+The server was interrupted with Ctrl-C; subsequent `ps -eo pid,args` showed
+no StationWatch application process.
+
+Documentation, ignore rules, and original checkout integrity
+------------------------------------------------------------
+README.md and REPORT.md candidate F1 values, seed summaries, baseline misses,
+and final test metrics matched the isolated reproduction. REPORT.md word count
+was 384. `.gitignore` checks:
+git check-ignore -v .env runs/verify.jsonl
+Actual output identified `.env` via `.gitignore:1:.env` and the run file via
+`.gitignore:2:runs/`. `git ls-files registry reports` listed both registry
+versions and the reports; both remain tracked.
+A redacted high-confidence credential-pattern scan reported zero matches in
+tracked files and zero in Git history. Its first helper invocation failed
+with `ValueError: embedded null byte` while parsing the NUL-separated path
+list; a corrected byte-safe scan completed successfully and printed no
+credential values.
+The original checkout was clean at the start and remains at commit
+b00f89de6a3857be49096ec937d589af9bbbd1ed. The only original-repository
+addition is this requested evidence file; original model, report, and data
+files have the same before/after hashes:
+bike_data.py be606870574f0f0856f4c6424ea9363b31a30c9455621bb9100572a2e29659a1
+registry/v0001/model.joblib da8f718b58afa27e0051b3215c6cba87009229176e5135e4f78aa776a624ed99
+registry/v0001/metadata.json cb90f934d77042ab7963b855651228b8aae391131dcc15838d52b0fe8fb66e5a
+registry/v0002/model.joblib c8a479b331c52da50bbd61894ca8370cfb778676a365ed16e7f1d14a7f319189
+registry/v0002/metadata.json bc15f5159064121d2991b1e514718d4d0e587908c885ef5e0e880f4361b7fbac
+reports/results.csv 3ac73af0b4dbbeb357398d3705717aafbedeff8d2d99e0c8fe47bd41473cd57e
+reports/selection.json d081bb5b7c55e1f3c1676dfeac2b6ec214044612065e8bbfd721c0e37372121d
+reports/final.json 2b2e07fc7fd22b3392dbdb2bf2aaabb67d318d715af479a0228681d003d4c8f9
+
+Temporary clone and output directories were removed; the temporary Conda
+environment was removed successfully after verification.
